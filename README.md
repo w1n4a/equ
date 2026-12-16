@@ -1,27 +1,38 @@
 ## EQU (equ)
 
-Equ is simple data package for Rust by w1n4a.
-It has trait Core and enum Types.
+Equ is a simple data package for Rust by w1n4a.
+It has EquFile (data in a file) and EquText (data in a variable).
 
-## Core:
 
-## `new` - creates new file struct:
+## EquFile
 
 ```rust
-    use equ::Core;
+    use equ::{Core, EquFile};
 
     fn main() {
-        let files = equ::new("safe.dat"); //new struct
+        let data = EquFile::new("safe.dat"); //new struct
     }
 ```
+
+## EquText
+
+```rust
+    use equ::{Core, EquText};
+
+    fn main() {
+        let data = EquText::new("key=value"); //new struct
+    }
+```
+
+## Core
 
 ## `load` - loads file data as HashMap:
 
 ```rust
-    use equ::Core;
+    use equ::{Core, EquFile};
 
     fn main() {
-        let files = equ::new("safe.dat"); //new struct
+        let files = EquFile::new("safe.dat"); //new struct
         let res = files.load().unwrap(); //HashMap
     }
 ```
@@ -29,15 +40,16 @@ It has trait Core and enum Types.
 ## `write` - writes content (HashMap) to file:
 
 ```rust
-    use equ::Core;
+    use equ::{Core, EquFile};
     use std::collections::HashMap;
 
     fn main() {
-        let files = equ::new("safe.dat"); //new struct
+        let files = EquFile::new("safe.dat"); //new struct
 
         let mut hm: HashMap<String, String> = HashMap::new();
-        hm.insert(String::from("Key"), Types::String(String::from("Value")));
-        hm.insert(String::from("Key"), Types::Vector(vec![String::from("Value"),String::from("Value2")]));
+        hm.insert("Key".to_string(), Types::String("Value".to_string()));
+        hm.insert("Key2".to_string()), Types::Int(12));
+        hm.insert("Key3".to_string()), Types::Vector(vec!["Value".to_string(), "Value2".to_string()]));
         
         files.write(&hm).unwrap(); //write
     }
@@ -46,17 +58,32 @@ It has trait Core and enum Types.
 ## `add` - adds content (HashMap) to file:
 
 ```rust
-    use equ::Core;
+    use equ::{Core, EquFile};
     use std::collections::HashMap;
 
     fn main() {
-        let files = equ::new("safe.dat"); //new struct
+        let files = EquFile::new("safe.dat"); //new struct
 
         let mut hm: HashMap<String, Types> = HashMap::new();
-        hm.insert(String::from("Key"), Types::String(String::from("Value")));
-        hm.insert(String::from("Key"), Types::Vector(vec![String::from("Value"),String::from("Value2")]));
+        hm.insert("Key".to_string()), Types::String("Value".to_string()));
         
         files.add(&hm).unwrap(); //add
+    }
+```
+
+## `del` - dels content (HashMap) to file:
+
+```rust
+    use equ::{Core, EquFile};
+    use std::collections::HashMap;
+
+    fn main() {
+        let files = EquFile::new("safe.dat"); //new struct
+
+        let mut hm: HashMap<String, Types> = HashMap::new();
+        hm.insert("Key3".to_string()), Types::Int(12));
+        
+        files.del(&hm).unwrap(); //del
     }
 ```
 
