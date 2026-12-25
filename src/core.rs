@@ -16,10 +16,16 @@ pub struct EquText {
 }
 
 #[derive(Debug, Clone)]
-pub enum Types {
-    String(String),
-    Int(usize),
-    Vector(Vec<String>),
+pub enum ValueType {
+    ValString(String),
+    ValInt(usize),
+    ValVector(Vec<String>),
+}
+
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+pub enum KeyType {
+    KeyString(String),
+    KeyInt(usize),
 }
 
 pub trait Core {
@@ -27,15 +33,14 @@ pub trait Core {
     type Return;
 
     fn load(&self) -> Self::LoadReturn;
-    fn write(&self, content: &HashMap<String, Types>) -> Self::Return;
-    fn add(&self, content: &HashMap<String, Types>) -> Self::Return;
-    fn del(&self, content: &String) -> Self::Return;
+    fn write(&self, content: &HashMap<KeyType, ValueType>) -> Self::Return;
+    fn add(&self, content: &HashMap<KeyType, ValueType>) -> Self::Return;
+    fn del(&self, content: &KeyType) -> Self::Return;
 }
 
-pub trait Unwrap {
-    fn as_string(&self) -> Result<&str, ()>;
-    fn as_int(&self) -> Result<&usize, ()>;
-    fn as_vec(&self) -> Result<&Vec<String>, ()>;
+pub trait Form {
+    fn to_key(&self) -> KeyType;
+    fn to_val(&self) -> ValueType;
 }
 
 impl EquFile {
@@ -55,34 +60,42 @@ impl EquText {
 }
 
 impl Core for EquFile {
-    type LoadReturn = Option<HashMap<String, Types>>;
+    type LoadReturn = Option<HashMap<KeyType, ValueType>>;
     type Return = Result<(), io::Error>;
 
     fn load(&self) -> Self::LoadReturn {
         match fs::read_to_string(&self.path) {
             Ok(v) => {
                 let data: Vec<&str> = v.split('\n').collect();
-                let mut res: HashMap<String, Types> = HashMap::new();
+                let mut res: HashMap<KeyType, ValueType> = HashMap::new();
 
                 for i in data {
                     if i.contains("=") {
                         let r: Vec<&str> = i.split('=').collect();
 
-                        if r[1].starts_with('[') && r[1].ends_with(']') {
+                        let value = if r[1].trim().starts_with('[') && r[1].trim().ends_with(']') {
                             let tmp: Vec<&str> = r[1].split(['[', ']', ',', ' ']).collect();
                             let mut re: Vec<String> = Vec::new();
 
                             for i in tmp {
                                 if i != "" {
-                                    re.push(i.to_string());
+                                    re.push(i.trim().to_string());
                                 }
                             }
-                            res.insert(r[0].to_string(), Types::Vector(re));
-                        } else if let Ok(i) = r[1].parse::<usize>() {
-                            res.insert(r[0].to_string(), Types::Int(i));
+                            ValueType::ValVector(re)
+                        } else if let Ok(i) = r[1].trim().parse::<usize>() {
+                            ValueType::ValInt(i)
                         } else {
-                            res.insert(r[0].to_string(), Types::String(r[1].to_string()));
-                        }
+                            ValueType::ValString(r[1].trim().to_string())
+                        };
+
+                        let key = if let Ok(i) = r[0].trim().parse::<usize>() {
+                            KeyType::KeyInt(i)
+                        } else {
+                            KeyType::KeyString(r[0].trim().to_string())
+                        };
+
+                        res.insert(key, value);
                     }
                 }
 
@@ -91,34 +104,38 @@ impl Core for EquFile {
             Err(_) => None,
         }
     }
-    fn write(&self, content: &HashMap<String, Types>) -> Self::Return {
+    fn write(&self, content: &HashMap<KeyType, ValueType>) -> Self::Return {
         let mut res: String = String::new();
 
         for i in content {
-            match i.1 {
-                Types::Int(v) => res.push_str(&format!("{}={}\n", i.0, v).to_string()),
-                Types::String(v) => res.push_str(&format!("{}={}\n", i.0, v).to_string()),
-                Types::Vector(v) => {
-                    let mut str: String = String::from(format!("{}=[", i.0));
+            let value = match i.1 {
+                ValueType::ValInt(v) => v.to_string(),
+                ValueType::ValString(v) => v.clone(),
+                ValueType::ValVector(v) => {
+                    let mut star: String = String::from("[");
                     for i in 0..v.len() {
                         if i == v.len() - 1 {
-                            str.push_str(&format!("{}]\n", &v[i]).to_string());
+                            star.push_str(&format!("{}]", &v[i]).to_string());
                         } else {
-                            str.push_str(&format!("{}, ", &v[i]).to_string());
+                            star.push_str(&format!("{}, ", &v[i]).to_string());
                         }
                     }
-                    res.push_str(&str);
+                    star
                 }
-            }
+            };
+
+            let key = match i.0 {
+                KeyType::KeyInt(v) => v.to_string(),
+                KeyType::KeyString(v) => v.to_string(),
+            };
+
+            res.push_str(&format!("{}={}\n", key, value));
         }
 
-        match fs::write(&self.path, res) {
-            Ok(()) => Ok(()),
-            Err(v) => Err(v),
-        }
+        fs::write(&self.path, res)
     }
-    fn add(&self, content: &HashMap<String, Types>) -> Self::Return {
-        let mut data: HashMap<String, Types> = self.load().unwrap();
+    fn add(&self, content: &HashMap<KeyType, ValueType>) -> Self::Return {
+        let mut data: HashMap<KeyType, ValueType> = self.load().unwrap();
 
         for i in content {
             let k = i.0.clone();
@@ -128,8 +145,8 @@ impl Core for EquFile {
 
         self.write(&data)
     }
-    fn del(&self, content: &String) -> Self::Return {
-        let mut data: HashMap<String, Types> = self.load().unwrap();
+    fn del(&self, content: &KeyType) -> Self::Return {
+        let mut data: HashMap<KeyType, ValueType> = self.load().unwrap();
 
         if data.contains_key(content) {
             data.remove(content);
@@ -140,62 +157,76 @@ impl Core for EquFile {
 }
 
 impl Core for EquText {
-    type LoadReturn = HashMap<String, Types>;
+    type LoadReturn = HashMap<KeyType, ValueType>;
     type Return = String;
 
     fn load(&self) -> Self::LoadReturn {
         let data: Vec<&str> = self.text.split('\n').collect();
-        let mut res: HashMap<String, Types> = HashMap::new();
+        let mut res: HashMap<KeyType, ValueType> = HashMap::new();
 
         for i in data {
             if i.contains("=") {
                 let r: Vec<&str> = i.split('=').collect();
 
-                if r[1].starts_with('[') && r[1].ends_with(']') {
+                let value = if r[1].trim().starts_with('[') && r[1].trim().ends_with(']') {
                     let tmp: Vec<&str> = r[1].split(['[', ']', ',', ' ']).collect();
                     let mut re: Vec<String> = Vec::new();
 
                     for i in tmp {
                         if i != "" {
-                            re.push(i.to_string());
+                            re.push(i.trim().to_string());
                         }
                     }
-                    res.insert(r[0].to_string(), Types::Vector(re));
-                } else if let Ok(i) = r[1].parse::<usize>() {
-                    res.insert(r[0].to_string(), Types::Int(i));
+                    ValueType::ValVector(re)
+                } else if let Ok(i) = r[1].trim().parse::<usize>() {
+                    ValueType::ValInt(i)
                 } else {
-                    res.insert(r[0].to_string(), Types::String(r[1].to_string()));
-                }
+                    ValueType::ValString(r[1].trim().to_string())
+                };
+
+                let key = if let Ok(i) = r[0].trim().parse::<usize>() {
+                    KeyType::KeyInt(i)
+                } else {
+                    KeyType::KeyString(r[0].trim().to_string())
+                };
+
+                res.insert(key, value);
             }
         }
-
         res
     }
-    fn write(&self, content: &HashMap<String, Types>) -> Self::Return {
+    fn write(&self, content: &HashMap<KeyType, ValueType>) -> Self::Return {
         let mut res: String = String::new();
 
         for i in content {
-            match i.1 {
-                Types::Int(v) => res.push_str(&format!("{}={}\n", i.0, v).to_string()),
-                Types::String(v) => res.push_str(&format!("{}={}\n", i.0, v).to_string()),
-                Types::Vector(v) => {
-                    let mut str: String = String::from(format!("{}=[", i.0));
+            let value = match i.1 {
+                ValueType::ValInt(v) => v.to_string(),
+                ValueType::ValString(v) => v.clone(),
+                ValueType::ValVector(v) => {
+                    let mut star: String = String::from("[");
                     for i in 0..v.len() {
                         if i == v.len() - 1 {
-                            str.push_str(&format!("{}]\n", &v[i]).to_string());
+                            star.push_str(&format!("{}]", &v[i]).to_string());
                         } else {
-                            str.push_str(&format!("{}, ", &v[i]).to_string());
+                            star.push_str(&format!("{}, ", &v[i]).to_string());
                         }
                     }
-                    res.push_str(&str);
+                    star
                 }
-            }
+            };
+
+            let key = match i.0 {
+                KeyType::KeyInt(v) => v.to_string(),
+                KeyType::KeyString(v) => v.to_string(),
+            };
+
+            res.push_str(&format!("{}={}\n", key, value));
         }
 
         res
     }
-    fn add(&self, content: &HashMap<String, Types>) -> Self::Return {
-        let mut data: HashMap<String, Types> = self.load();
+    fn add(&self, content: &HashMap<KeyType, ValueType>) -> Self::Return {
+        let mut data: HashMap<KeyType, ValueType> = self.load();
 
         for i in content {
             let k = i.0.clone();
@@ -205,8 +236,8 @@ impl Core for EquText {
 
         self.write(&data)
     }
-    fn del(&self, content: &String) -> Self::Return {
-        let mut data: HashMap<String, Types> = self.load();
+    fn del(&self, content: &KeyType) -> Self::Return {
+        let mut data: HashMap<KeyType, ValueType> = self.load();
 
         if data.contains_key(content) {
             data.remove(content);
@@ -216,28 +247,76 @@ impl Core for EquText {
     }
 }
 
-impl Unwrap for Types {
-    fn as_string(&self) -> Result<&str, ()> {
-        if let Types::String(str) = self {
+impl ValueType {
+    pub fn as_string(&self) -> Result<&str, ()> {
+        if let ValueType::ValString(str) = self {
             Ok(str)
         } else {
             Err(())
         }
     }
 
-    fn as_int(&self) -> Result<&usize, ()> {
-        if let Types::Int(str) = self {
+    pub fn as_int(&self) -> Result<&usize, ()> {
+        if let ValueType::ValInt(str) = self {
             Ok(str)
         } else {
             Err(())
         }
     }
 
-    fn as_vec(&self) -> Result<&Vec<String>, ()> {
-        if let Types::Vector(str) = self {
+    pub fn as_vec(&self) -> Result<&Vec<String>, ()> {
+        if let ValueType::ValVector(str) = self {
             Ok(str)
         } else {
             Err(())
         }
+    }
+}
+
+impl KeyType {
+    pub fn as_string(&self) -> Result<&str, ()> {
+        if let KeyType::KeyString(str) = self {
+            Ok(str)
+        } else {
+            Err(())
+        }
+    }
+
+    pub fn as_int(&self) -> Result<&usize, ()> {
+        if let KeyType::KeyInt(str) = self {
+            Ok(str)
+        } else {
+            Err(())
+        }
+    }
+}
+
+impl Form for usize {
+    fn to_key(&self) -> KeyType {
+        KeyType::KeyInt(*self)
+    }
+
+    fn to_val(&self) -> ValueType {
+        ValueType::ValInt(*self)
+    }
+}
+
+impl Form for String {
+    fn to_key(&self) -> KeyType {
+        KeyType::KeyString(self.clone())
+    }
+
+    fn to_val(&self) -> ValueType {
+        ValueType::ValString(self.clone())
+    }
+}
+
+impl Form for &str {
+    fn to_key(&self) -> KeyType {
+        KeyType::KeyString(self.to_string())
+    }
+
+    fn to_val(&self) -> ValueType {
+        ValueType::ValString(self.to_string())
     }
 }
